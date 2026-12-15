@@ -41,6 +41,9 @@ jobs:
           sed -i 's|href="styles.css"|href="../styles.css"|; s|src="study-materials.js"|src="../study-materials.js"|; s|src="app.js?|src="../app.js?|' _site/lite/index.html
           sed 's|assets/audio/|../assets/audio/|g' study-materials.js > _site/lite/study-materials.js
           sed -i 's|src="../study-materials.js"|src="study-materials.js"|' _site/lite/index.html
+          mkdir -p _site/pilot/lite
+          cp pilot/lite/{index.html,config.js,app.js} _site/pilot/lite/
+          sed 's|assets/audio/|../../assets/audio/|g' study-materials.js > _site/pilot/lite/study-materials.js
           touch _site/.nojekyll
 
       - name: Upload website
