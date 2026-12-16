@@ -44,6 +44,8 @@ jobs:
           mkdir -p _site/pilot/lite
           cp pilot/lite/{index.html,config.js,app.js} _site/pilot/lite/
           sed 's|assets/audio/|../../assets/audio/|g' study-materials.js > _site/pilot/lite/study-materials.js
+          mkdir -p _site/dashboard
+          cp dashboard/{index.html,dashboard.js} _site/dashboard/
           touch _site/.nojekyll
 
       - name: Upload website
