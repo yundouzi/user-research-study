@@ -1158,7 +1158,7 @@ function renderIntro() {
         <p><strong>本研究没有标准答案，请按照自己的习惯和喜好作答。</strong></p>
         ${REMOTE_COLLECTOR ? "<p>同意参加后，匿名编号、作答、用时和实验操作记录将保存在本机，并同步到研究者的私有仓库。请勿在自由填写的答案中提供姓名或联系方式。</p>" : ""}
       </div>
-      <label class="choice" style="margin-top:20px"><input type="checkbox" id="consentCheck"><span>我已了解研究流程，并同意参与本次测试。</span></label>
+      <label class="choice" style="margin-top:20px"><input type="checkbox" id="consentCheck"><span>我已了解研究流程，并同意参与本次研究。</span></label>
       <div class="form-actions"><button class="button" id="introNext" type="button" disabled>开始</button></div>
     </section>
     <aside class="hero-art" aria-label="研究参与者编号">
