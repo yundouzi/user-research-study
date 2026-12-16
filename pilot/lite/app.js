@@ -671,7 +671,6 @@ function newState() {
     needsQuestionDurations: {},
     contentIndex: 0,
     contentStarts: {},
-    featureOpen: {},
     contentArm: sessionCredential.contentArm,
     contentAudioCompleted: {},
     contentTrialPageStarts: {},
@@ -1418,7 +1417,6 @@ function renderContentTrial() {
   const trial = CONTENT_TRIALS[state.contentIndex];
   state.contentQuestionTimes[state.contentIndex] ||= { shownAt: Date.now() };
   const enabled = featureEnabledFor(state.contentIndex);
-  const isOpen = Boolean(state.featureOpen[state.contentIndex]);
   const source = audioSource(state.contentIndex);
   return wrap(`${sectionHeader(`Task 2-D · ${state.contentIndex + 1}/5`, `片段 ${state.contentIndex + 1}`, trial.prompt, `<span class="badge warm content-timer">剩余 <b id="contentTrialTimer">02:00</b></span>`)}
     <div class="trial-layout ${enabled ? "" : "audio-only"}">
@@ -1428,8 +1426,8 @@ function renderContentTrial() {
         <p class="helper">可播放、暂停、拖动或重复收听。</p>
       </section>
       ${enabled ? `<section class="card feature-panel">
-        <div class="feature-status"><div><div class="eyebrow">辅助信息</div><h2>${trial.feature}</h2></div><button class="feature-toggle" id="featureToggle" type="button">${isOpen ? "收起辅助信息" : `查看${trial.feature}`}</button></div>
-        <div class="feature-content" id="featureContent">${isOpen ? trial.content() : `<div class="audio-placeholder"><p>点击右上角按钮查看辅助信息。</p></div>`}</div>
+        <div class="feature-status"><div><div class="eyebrow">辅助信息</div><h2>${trial.feature}</h2></div></div>
+        <div class="feature-content" id="featureContent">${trial.content()}</div>
       </section>` : ""}
     </div>
     <form id="contentRatingForm" class="card content-questions" style="margin-top:20px" data-question-number="片段 ${state.contentIndex + 1}">
@@ -1843,9 +1841,11 @@ function completeContentTrial(timedOut = false) {
   const times = state.contentQuestionTimes[index] || {};
   const playback = state.contentPlayback[index] || { playbackCount: 0, seekEvents: [] };
   const pageStart = state.contentTrialPageStarts[index] || state.pageEnteredAt || Date.now();
+  const featureEnabled = featureEnabledFor(index);
   state.answers.contentTrials[index] = {
     taskId: "T2-D", trialId: trial.id, experimentArm: state.contentArm === 0 ? "A" : "B",
-    feature: trial.feature, featureType: trial.featureType, featureEnabled: featureEnabledFor(index),
+    feature: trial.feature, featureType: trial.featureType, featureEnabled,
+    featurePresentation: featureEnabled ? "automatic" : "audio_only",
     featureOpened: (state.featureUsageEvents[index] || []).some(item => item.action === "open"), featureMaterialReady: trial.materialReady !== false,
     audioStartTime: playback.audioStartTime || (state.contentStarts[index] ? new Date(state.contentStarts[index]).toISOString() : ""),
     q1Answer: data.contentQ1 || "", q1Correct: data.contentQ1 ? data.contentQ1 === trial.q1.correct : null,
@@ -2031,6 +2031,20 @@ function bindCurrentView() {
   if (state.step === "structureTrial") bindStructureTrialTimer();
   if (state.step === "infoRank") bindRankingInteractions();
   if (state.step === "contentTrial") {
+    const index = state.contentIndex;
+    if (featureEnabledFor(index)) {
+      const usage = state.featureUsageEvents[index] ||= [];
+      if (!usage.some(event => event.action === "show" && event.source === "automatic")) {
+        const trial = CONTENT_TRIALS[index];
+        const shownAt = Date.now();
+        const event = {
+          action: "show", source: "automatic", timestamp: new Date(shownAt).toISOString(),
+          elapsedMs: state.contentStarts[index] ? shownAt - state.contentStarts[index] : null
+        };
+        usage.push(event);
+        log("feature_shown", trial.featureType, { ...event, trialId: trial.id });
+      }
+    }
     bindContentAudio();
     bindContentTrialTimer();
   }
@@ -2136,7 +2150,8 @@ function answerRows() {
     const metadata = {
       taskId: trial.taskId || "T2-D", trialId: trial.trialId || `T2-D0${Number(index) + 1}`,
       experimentArm: trial.experimentArm, featureType: trial.featureType, feature: trial.feature,
-      featureEnabled: trial.featureEnabled, featureOpened: trial.featureOpened, featureMaterialReady: trial.featureMaterialReady,
+      featureEnabled: trial.featureEnabled, featureOpened: trial.featureOpened,
+      featurePresentation: trial.featurePresentation, featureMaterialReady: trial.featureMaterialReady,
       audioStartTime: trial.audioStartTime, q1DurationMs: trial.q1DurationMs, q2DurationMs: trial.q2DurationMs,
       trialTotalDurationMs: trial.trialTotalDurationMs, wallDurationMs: trial.wallDurationMs, timerDelayMs: trial.timerDelayMs, playbackCount: trial.playbackCount,
       playbackSeekEvents: trial.playbackSeekEvents || [], featureUsageEvents: trial.featureUsageEvents || [],
@@ -2221,7 +2236,8 @@ function dataDictionaryRows(version = STUDY_VERSION) {
     }
     add(trial.id, "Task 2-D", "q3_ease_rating", "在刚才的任务中，你觉得理解内容并找到问题答案有多容易？", Array.from({ length: 7 }, (_, i) => [i + 1, i === 0 ? "1 非常困难" : i === 6 ? "7 非常容易" : `${i + 1}（无单独文字标签）`]), "scale", "未作答为空；每段限时120秒");
     add(trial.id, "Task 2-D", "*", "辅助信息类型", [[trial.featureType, trial.feature]], "single", "适用于本试次全部指标行", "metadata.featureType");
-    add(trial.id, "Task 2-D", "*", "实验分组", [["A", "奇数片段提供辅助信息"], ["B", "偶数片段提供辅助信息"]], "single", "分组不等于某段实际使用辅助信息；见 featureEnabled / featureOpened", "metadata.experimentArm");
+    add(trial.id, "Task 2-D", "*", "实验分组", [["A", "奇数片段提供辅助信息"], ["B", "偶数片段提供辅助信息"]], "single", "该片段的展示方式见 metadata.featurePresentation", "metadata.experimentArm");
+    add(trial.id, "Task 2-D", "*", "辅助信息展示方式", [["automatic", "自动展示"], ["audio_only", "仅音频"], ["", "旧答卷未记录此字段"]], "single", "自动展示仅表示信息已显示。featureOpened 记录旧版参与者主动展开的操作。", "metadata.featurePresentation");
   }
   for (const comparison of STRUCTURE_COMPARISONS) {
     const canonical = `标准组合：A=${STRUCTURE_TYPES[comparison.a.type].label}${comparison.a.count}期；B=${STRUCTURE_TYPES[comparison.b.type].label}${comparison.b.count}期。实际左右位置可能反转，以 metadata.displayAType/displayACount/displayBType/displayBCount 为准`;
@@ -2525,19 +2541,6 @@ document.addEventListener("click", event => {
   if (event.target.id === "contentBegin") {
     state.contentIndex = 0;
     goTo("contentTrial");
-  }
-  if (event.target.id === "featureToggle") {
-    if (!featureEnabledFor(state.contentIndex)) return;
-    state.featureOpen[state.contentIndex] = !state.featureOpen[state.contentIndex];
-    const usage = state.featureUsageEvents[state.contentIndex] ||= [];
-    const featureEvent = { action: state.featureOpen[state.contentIndex] ? "open" : "close", timestamp: new Date().toISOString(), elapsedMs: state.contentStarts[state.contentIndex] ? Date.now() - state.contentStarts[state.contentIndex] : null };
-    usage.push(featureEvent);
-    log("feature_toggle", CONTENT_TRIALS[state.contentIndex].featureType, featureEvent);
-    save();
-    const button = document.querySelector("#featureToggle");
-    const content = document.querySelector("#featureContent");
-    if (button) button.textContent = state.featureOpen[state.contentIndex] ? "收起辅助信息" : `查看${CONTENT_TRIALS[state.contentIndex].feature}`;
-    if (content) content.innerHTML = state.featureOpen[state.contentIndex] ? CONTENT_TRIALS[state.contentIndex].content() : `<div class="audio-placeholder"><p>点击右上角按钮查看辅助信息。</p></div>`;
   }
   if (event.target.id === "structureBegin") {
     state.structureIndex = 0;
