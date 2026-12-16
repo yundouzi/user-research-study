@@ -2,6 +2,15 @@
 
 const IS_LITE_STUDY = /\/lite\/?(?:index\.html)?$/.test(window.location?.pathname || "");
 const STUDY_VERSION = IS_LITE_STUDY ? 9 : 8;
+// Keep the collector's existing protocol version; distinguish Task 3 wording per session.
+const TASK3_REVISION = 2;
+const TASK3_QUESTIONS = {
+  visual: "哪个界面在第一眼看上去更舒适？",
+  legacy: "哪一个界面更容易找到喜欢的播客？",
+  target: "如果你有明确的主题或内容偏好，哪个界面更容易帮助你找到符合需求的播客？",
+  exploration: "如果没有明确的收听目标，你认为哪个界面更适合探索和发现新的播客内容？"
+};
+const revisedTask3 = () => state.task3Revision === TASK3_REVISION;
 const STUDY_STORAGE = `yzhStudyV${STUDY_VERSION}${window.YZH_STUDY_CONFIG?.pilotStorage === true ? "ScfPilot" : ""}`;
 const STORAGE_KEY = `${STUDY_STORAGE}State`;
 const SESSION_STORAGE_KEY = `${STUDY_STORAGE}AnonymousSession`;
@@ -667,6 +676,7 @@ function newState() {
   const id = sessionCredential.participantId;
   return {
     version: STUDY_VERSION,
+    task3Revision: TASK3_REVISION,
     participantId: id,
     step: "intro",
     pageEnteredAt: Date.now(),
@@ -708,7 +718,12 @@ function newState() {
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    return saved?.version === STUDY_VERSION && saved.participantId === sessionCredential.participantId ? saved : newState();
+    if (saved?.version === STUDY_VERSION && saved.participantId === sessionCredential.participantId) {
+      // Existing sessions retain their original two-question Task 3, including drafts.
+      saved.task3Revision = saved.task3Revision === TASK3_REVISION ? TASK3_REVISION : 1;
+      return saved;
+    }
+    return newState();
   } catch {
     return newState();
   }
@@ -1458,11 +1473,11 @@ function renderStructureIntro() {
     <section class="hero-panel">
       <div class="eyebrow">Task 3</div>
       <h1>哪一种呈现形式更好？</h1>
-      <p class="lede">你将完成12组二选一的选择题，每组限时1min<br>请先选择视觉上更舒适的一项，再选择更容易理解的一项</p>
+      <p class="lede">${revisedTask3() ? "你将完成12组二选一的选择题，每组限时1分钟。请依次考虑视觉舒适度、有明确偏好时的查找，以及没有明确目标时的探索。" : "你将完成12组二选一的选择题，每组限时1min<br>请先选择视觉上更舒适的一项，再选择更容易理解的一项"}</p>
       <div class="level-strip">
         <div class="level-item"><b>4 种形式</b><span>列表、网状、树状、分类</span></div>
         <div class="level-item"><b>3 种数量</b><span>5、10、15 期节目</span></div>
-        <div class="level-item"><b>2 个选择</b><span>视觉舒适、内容理解</span></div>
+        <div class="level-item"><b>${revisedTask3() ? "3 个选择" : "2 个选择"}</b><span>${revisedTask3() ? "视觉舒适、目标查找、自由探索" : "视觉舒适、内容理解"}</span></div>
       </div>
       <div class="notice green" style="margin-top:22px">请比较界面的组织方式本身，不需要挑选或播放节目。</div>
       <div class="form-actions"><button class="button" id="structureBegin" type="button">开始 12 组对比</button></div>
@@ -1531,15 +1546,16 @@ function renderStructureTrial() {
   const aMeta = STRUCTURE_TYPES[comparison.a.type];
   const bMeta = STRUCTURE_TYPES[comparison.b.type];
   const optionLabel = (side, condition, metadata) => `${side}：${metadata.label}结构 · ${condition.count} 期`;
-  return wrap(`${sectionHeader(`Task 3 · ${state.structureIndex + 1}/12`, "选出你觉得更好的界面", "请先整体观察两个手机界面，再完成下方两项选择。", `<span class="badge">题目顺序已随机</span><span class="badge warm content-timer">剩余 <b id="structureTrialTimer">01:00</b></span>`)}
+  return wrap(`${sectionHeader(`Task 3 · ${state.structureIndex + 1}/12`, "选出你觉得更好的界面", revisedTask3() ? "请先整体观察两个手机界面，再完成下方三项选择。" : "请先整体观察两个手机界面，再完成下方两项选择。", `<span class="badge">题目顺序已随机</span><span class="badge warm content-timer">剩余 <b id="structureTrialTimer">01:00</b></span>`)}
     <div class="comparison-grid">
       <section class="comparison-option"><div class="comparison-label"><b>A</b><span>${aMeta.label}结构 · ${comparison.a.count} 期</span></div><div class="phone-stage compact">${structureHTML(comparison.a.type, comparison.a.count, "A")}</div></section>
       <section class="comparison-option"><div class="comparison-label"><b>B</b><span>${bMeta.label}结构 · ${comparison.b.count} 期</span></div><div class="phone-stage compact">${structureHTML(comparison.b.type, comparison.b.count, "B")}</div></section>
     </div>
     <div class="t3-floating-detail" id="task3Detail" role="status" aria-live="polite"></div>
     <form id="structureComparisonForm" class="card comparison-form">
-      <section class="pair-question"><h3>Q1　哪个界面在第一眼看上去更舒适？</h3>${radioChoices("visualChoice", [["A",optionLabel("A", comparison.a, aMeta)],["B",optionLabel("B", comparison.b, bMeta)]])}</section>
-      <section class="pair-question"><h3>Q2　哪一个界面更容易找到喜欢的播客？</h3>${radioChoices("understandingChoice", [["A",optionLabel("A", comparison.a, aMeta)],["B",optionLabel("B", comparison.b, bMeta)]])}</section>
+      <section class="pair-question"><h3>Q1　${TASK3_QUESTIONS.visual}</h3>${radioChoices("visualChoice", [["A",optionLabel("A", comparison.a, aMeta)],["B",optionLabel("B", comparison.b, bMeta)]])}</section>
+      <section class="pair-question"><h3>Q2　${revisedTask3() ? TASK3_QUESTIONS.target : TASK3_QUESTIONS.legacy}</h3>${radioChoices("understandingChoice", [["A",optionLabel("A", comparison.a, aMeta)],["B",optionLabel("B", comparison.b, bMeta)]])}</section>
+      ${revisedTask3() ? `<section class="pair-question"><h3>Q3　${TASK3_QUESTIONS.exploration}</h3>${radioChoices("explorationChoice", [["A",optionLabel("A", comparison.a, aMeta)],["B",optionLabel("B", comparison.b, bMeta)]])}</section>` : ""}
       <div class="form-actions"><button class="button" type="submit">${state.structureIndex === state.structureComparisons.length - 1 ? "完成结构对比" : "下一组对比"}</button></div>
     </form>`);
 }
@@ -1917,6 +1933,11 @@ function completeStructureTrial(timedOut, data = {}) {
   if (state.step !== "structureTrial" || state.researchPreview) return;
   if (state.answers.structureTrials?.[state.structureIndex]) return advanceStructureTrial();
   timedOut = timedOut || Date.now() >= state.structureDeadlines[state.structureIndex];
+  const requiredChoices = revisedTask3() ? ["visualChoice", "understandingChoice", "explorationChoice"] : ["visualChoice", "understandingChoice"];
+  if (!timedOut && revisedTask3() && requiredChoices.some(name => !["A", "B"].includes(data[name]))) {
+    toast("请完成本组三项选择后再提交。");
+    return;
+  }
   stopCountdown();
   const comparison = state.structureComparisons[state.structureIndex];
   state.answers.structureTrials ||= {};
@@ -1934,6 +1955,8 @@ function completeStructureTrial(timedOut, data = {}) {
     layoutArm: state.layoutArm,
     visualChoice: data.visualChoice || null,
     understandingChoice: data.understandingChoice || null,
+    task3Revision: revisedTask3() ? TASK3_REVISION : 1,
+    ...(revisedTask3() ? { explorationChoice: data.explorationChoice || null } : {}),
     dimensionsAgree: data.visualChoice && data.understandingChoice ? data.visualChoice === data.understandingChoice : null,
     timedOut,
     durationMs: Math.min(60000, Math.max(0, Date.now() - (state.structureDeadlines[state.structureIndex] - 60000)))
@@ -1957,7 +1980,7 @@ function advanceStructureTrial() {
 function bindStructureTrialTimer() {
   if (state.researchPreview || state.answers.structureTrials?.[state.structureIndex]) return;
   const draft = state.structureDrafts?.[state.structureIndex] || {};
-  for (const name of ["visualChoice", "understandingChoice"]) {
+  for (const name of ["visualChoice", "understandingChoice", ...(revisedTask3() ? ["explorationChoice"] : [])]) {
     if (["A", "B"].includes(draft[name])) {
       const input = document.querySelector(`#structureComparisonForm input[name="${name}"][value="${draft[name]}"]`);
       if (input) input.checked = true;
@@ -2190,10 +2213,12 @@ function answerRows() {
       canonicalBType: trial.canonicalBType,
       canonicalBCount: trial.canonicalBCount,
       sideSwapped: trial.sideSwapped,
-      layoutArm: trial.layoutArm
+      layoutArm: trial.layoutArm,
+      task3Revision: trial.task3Revision === TASK3_REVISION ? TASK3_REVISION : 1
     };
     add(trial.questionId, "Task 3", "visual_comfort_choice", trial.visualChoice, trial.durationMs, metadata, typeof trial.timedOut === "boolean" ? trial.timedOut : "unknown");
-    add(trial.questionId, "Task 3", "understanding_choice", trial.understandingChoice, trial.durationMs, { ...metadata, dimensionsAgree: trial.dimensionsAgree }, typeof trial.timedOut === "boolean" ? trial.timedOut : "unknown");
+    add(trial.questionId, "Task 3", "understanding_choice", trial.understandingChoice, trial.durationMs, { ...metadata, task3Dimension: metadata.task3Revision === TASK3_REVISION ? "goal_directed" : "legacy_find", dimensionsAgree: trial.dimensionsAgree }, typeof trial.timedOut === "boolean" ? trial.timedOut : "unknown");
+    if (metadata.task3Revision === TASK3_REVISION) add(trial.questionId, "Task 3", "exploration_choice", trial.explorationChoice, trial.durationMs, { ...metadata, task3Dimension: "exploratory" }, typeof trial.timedOut === "boolean" ? trial.timedOut : "unknown");
   });
   const interview = state.answers.interview || {};
   add("T4-01", "Task 4", "oral_interview_completed", interview.completed, interview.durationMs);
@@ -2208,7 +2233,7 @@ function dataDictionaryRows(version = STUDY_VERSION) {
   if (version !== STUDY_VERSION) throw new Error("没有此 study_version 的已核实数据字典");
   const rows = [["study_version", "dictionary_revision", "question_id", "stage", "measure", "answer_column", "question_text", "response_code", "response_label", "response_type", "notes"]];
   const add = (id, stage, measure, text, options, type = "single", notes = "", column = "response") => {
-    for (const [code, label] of options) rows.push([version, DATA_DICTIONARY_REVISION, id, stage, measure, column, text, code, label, type, notes]);
+    for (const [code, label] of options) rows.push([version, revisedTask3() ? "task3-r2-exploration" : DATA_DICTIONARY_REVISION, id, stage, measure, column, text, code, label, type, notes]);
   };
   const dynamic = (id, stage, measure, text, type, notes) => add(id, stage, measure, text, [["", "按实际填写值读取"]], type, notes);
   const profile = [
@@ -2257,9 +2282,10 @@ function dataDictionaryRows(version = STUDY_VERSION) {
   }
   for (const comparison of STRUCTURE_COMPARISONS) {
     const canonical = `标准组合：A=${STRUCTURE_TYPES[comparison.a.type].label}${comparison.a.count}期；B=${STRUCTURE_TYPES[comparison.b.type].label}${comparison.b.count}期。实际左右位置可能反转，以 metadata.displayAType/displayACount/displayBType/displayBCount 为准`;
-    for (const [measure, text] of [["visual_comfort_choice", "哪个界面在第一眼看上去更舒适？"], ["understanding_choice", "哪一个界面更容易找到喜欢的播客？"]]) {
+    for (const [measure, text] of [["visual_comfort_choice", TASK3_QUESTIONS.visual], ["understanding_choice", revisedTask3() ? TASK3_QUESTIONS.target : TASK3_QUESTIONS.legacy], ...(revisedTask3() ? [["exploration_choice", TASK3_QUESTIONS.exploration]] : [])]) {
       add(comparison.id, "Task 3", measure, text, [["A", "屏幕左侧 A 界面"], ["B", "屏幕右侧 B 界面"]], "single", canonical + "；未作答为空；每组限时60秒");
     }
+    add(comparison.id, "Task 3", "*", "Task 3 问卷修订", [[revisedTask3() ? 2 : 1, revisedTask3() ? "新版三维评价" : "旧版两维评价"]], "single", "采集协议仍为 study_version=9；不同修订的第二题不可直接合并", "metadata.task3Revision");
     for (const column of ["metadata.displayAType", "metadata.displayBType", "metadata.canonicalAType", "metadata.canonicalBType"]) add(comparison.id, "Task 3", "*", "界面组织形式", Object.entries(STRUCTURE_TYPES).map(([code, item]) => [code, item.label]), "single", canonical, column);
   }
   add("T4-01", "Task 4", "oral_interview_completed", "关于四种结构的看法（口头访谈）", [[true, "口头访谈已完成"], [false, "口头访谈未完成"], ["", "尚无记录"]], "boolean", "不记录口头访谈原文");
@@ -2645,7 +2671,7 @@ document.addEventListener("change", event => {
     (state.contentDrafts[state.contentIndex] ||= {})[event.target.name] = event.target.value;
     save();
   }
-  if (state.step === "structureTrial" && ["visualChoice", "understandingChoice"].includes(event.target.name)) {
+  if (state.step === "structureTrial" && ["visualChoice", "understandingChoice", ...(revisedTask3() ? ["explorationChoice"] : [])].includes(event.target.name)) {
     state.structureDrafts ||= {};
     const draft = state.structureDrafts[state.structureIndex] ||= {};
     draft[event.target.name] = event.target.value;
@@ -2796,3 +2822,4 @@ if (state.researchReview) endResearchReview();
 save();
 log("session_open", state.participantId, { version: STUDY_VERSION });
 render();
+

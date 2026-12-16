@@ -19,6 +19,9 @@ function normalize(j,source='GitHub'){
  const p={id:String(id),source,version:num(j.study_version??rows[0]?.study_version),status:j.status??'unknown',step:j.current_step??'',date:j.completed_at??j.submitted_at??'',rows,by:new Map(),trials:[],layout:[],flags:[]};
  for(const r of rows)p.by.set(r.question_id+'|'+r.measure,r);
  const get=(q,m)=>p.by.get(q+'|'+m);
+ const task3Rows=rows.filter(r=>r.stage==='Task 3');
+ p.task3Revision=num(j.state?.task3Revision??j.task3Revision)===2||task3Rows.some(r=>r.measure==='exploration_choice'||num(parseMeta(r.metadata).task3Revision)===2)?2:1;
+
  for(let i=1;i<=5;i++){
   const q='T2-D0'+i,a=get(q,'q1_answer'),b=get(q,'q2_answer'),c=get(q,'q3_ease_rating');if(!a&&!b&&!c)continue;
   const md=parseMeta((a??b??c).metadata),arm=['A','B'].includes(md.experimentArm)?md.experimentArm:null;
@@ -30,10 +33,12 @@ function normalize(j,source='GitHub'){
  }
  for(let i=1;i<=12;i++){
   const q='T3-'+String(i).padStart(2,'0');
-  for(const [measure,dimension] of [['visual_comfort_choice','visual'],['understanding_choice','find']]){
-   const r=get(q,measure);if(!r)continue;const m=parseMeta(r.metadata),a={type:m.displayAType,count:num(m.displayACount)},b={type:m.displayBType,count:num(m.displayBCount)};
+  for(const [measure,dimension] of [['visual_comfort_choice','visual'],['understanding_choice','find'],['exploration_choice','explore']]){
+   const r=get(q,measure);if(!r)continue;const m=parseMeta(r.metadata);
+   const actualDimension=dimension==='find'&&(num(m.task3Revision)===2||m.task3Dimension==='goal_directed'||p.task3Revision===2&&num(m.task3Revision)!==1)?'target':dimension;
+   const a={type:m.displayAType,count:num(m.displayACount)},b={type:m.displayBType,count:num(m.displayBCount)};
    if(!TYPES[a.type]||!TYPES[b.type]||!COUNTS.includes(a.count)||!COUNTS.includes(b.count))continue;
-   p.layout.push({i,dimension,a,b,choice:r.response==='A'?a:r.response==='B'?b:null,timeout:bool(r.timed_out),duration:num(r.duration_ms)});
+   p.layout.push({i,dimension:actualDimension,a,b,choice:r.response==='A'?a:r.response==='B'?b:null,timeout:bool(r.timed_out),duration:num(r.duration_ms)});
   }
  }
  const synthetic=bool(j.syntheticTest)||bool(j.state?.syntheticPilot)||/^TEST[-_]/i.test(p.id)||rows.some(r=>/^synthetic_/i.test(r.measure??'')||/^PILOT-/.test(r.question_id??''));
@@ -44,7 +49,7 @@ function normalize(j,source='GitHub'){
  if(!hasProfile)p.flags.push('缺少基本信息');
  p.test=synthetic||!hasProfile;
  p.flagged=!p.test&&noPlayback;
- p.complete=p.status==='complete'&&p.trials.length===5&&p.layout.length===24;
+ p.complete=p.status==='complete'&&p.trials.length===5&&p.layout.length===(p.task3Revision===2?36:24);
  p.arm=p.trials.find(t=>t.arm)?.arm??(j.content_arm===0?'A':j.content_arm===1?'B':null);
  if(p.trials.some(t=>t.arm&&t.arm!==p.arm))p.flags.push('实验分组不一致');
  const badTiming=p.trials.filter(t=>t.timingFlag).length;
@@ -53,6 +58,7 @@ function normalize(j,source='GitHub'){
  if(timeout)p.flags.push(timeout+'项音频任务超时（保留有效客观题）');
  if(p.complete&&p.trials.some(t=>t.answers.some(a=>!a.given||!a.known)))p.flags.push('部分客观题缺少有效答案或正确标记');
  if(p.complete&&!p.arm)p.flags.push('实验分组缺失');
+ if(p.layout.some(x=>x.dimension==='find')&&p.layout.some(x=>x.dimension==='target'||x.dimension==='explore'))p.flags.push('Task 3 新旧题意混合，请核查');
  if(!p.complete&&!p.test)p.flags.push(p.status==='complete'?'记录完整性异常':'问卷尚未完成');
  return p;
 }
@@ -103,11 +109,13 @@ function init(){
    const on=trialStats(trials.filter(t=>t.enabled===true)),off=trialStats(trials.filter(t=>t.enabled===false));const max=Math.max(on.q2??0,off.q2??0,1);const value=s=>s.q2==null?'—':fm(s.q2/1000)+'秒';compareCards.push(card(FEATURES[i-1],'<div class="muted">Q2 累计耗时均值 · 开启 n='+on.n+' / 关闭 n='+off.n+'</div>'+[['开启',on,''],['关闭',off,'orange']].map(([l,s,c])=>'<div class="barrow"><span>'+l+'</span><div class="track"><div class="bar '+c+'" style="width:'+((s.q2??0)/max*100)+'%"></div></div><span class="right">'+value(s)+'</span></div>').join('')+'<p class="detail">正确率 '+percent(on.correct,on.den)+' / '+percent(off.correct,off.den)+' · 实际打开 '+on.open+'/'+on.enabled+'</p>'));
   }
   $('two').innerHTML='<div class="section-title"><h2>Task 2 · 信息价值</h2></div><div class="grid">'+card('信息重要性（平均名次越小越重要）',table(['信息','平均名次','实际查看人数'],[...rank].sort((a,b)=>mean(a[1])-mean(b[1])).map(([k,v])=>[lab(k),fm(mean(v),2),(view.get(k)||0)+'/'+viewN]))+'<p class="muted">完整排序 n='+rankN+'；选集行为 n='+viewN+'</p>')+card('辅助功能实际打开',FEATURES.map((f,i)=>{const t=ts.filter(t=>t.trial===i+1&&t.enabled===true);return barrow(f,t.filter(x=>x.opened).length,t.length)}).join(''))+'</div><div class="section-title"><h2>Task 2-D · 听力理解与效率</h2><span class="muted">A/B 同题对比</span></div><div class="grid">'+comparisonChart(questions,'accuracy')+comparisonChart(questions,'mean')+'</div><div class="card" style="margin-top:14px"><h3>逐题 A/B 组数据</h3>'+table(['题目','A组正确率','B组正确率','A组平均(s)','B组平均(s)','A组计时n','B组计时n','A组中位数(s)','B组中位数(s)'],questions.map(r=>[r.name+' Q'+r.q,percent(r.A.correct,r.A.den)+' ('+r.A.correct+'/'+r.A.den+')',percent(r.B.correct,r.B.den)+' ('+r.B.correct+'/'+r.B.den+')',fm(r.A.mean==null?null:r.A.mean/1000),fm(r.B.mean==null?null:r.B.mean/1000),r.A.timeN,r.B.timeN,fm(r.A.median==null?null:r.A.median/1000),fm(r.B.median==null?null:r.B.median/1000)]))+'<p class="muted">仅比较同一道题。无数据用 — 表示，不将其视为 0；样本量较小不代表统计显著差异。</p></div><div class="section-title"><h2>辅助信息开启 / 关闭</h2></div><div class="grid three">'+compareCards.join('')+'</div><div class="card" style="margin-top:14px"><h3>A/B 分组明细</h3>'+table(['任务','组别','人数','条件','正确率','Q1均值(s)','Q2均值(s)','Q2中位数(s)','试次总时长(s)','容易度(1–7)','超时'],groupRows)+'<p class="muted">Q1/Q2是页面展示至首次选择的累计耗时，不能相加。试次总时长均值不含超时；正确率以有有效答案且有正确标记的客观题为分母。</p></div><div class="card" style="margin-top:14px"><h3>参与者 × 任务（Q2 累计时间，秒）</h3>'+table(['参与者','实验组',...FEATURES],ps.map(p=>[p.id,p.arm??'—',...FEATURES.map((_,i)=>{const t=p.trials.find(t=>t.trial===i+1);return t?fm(t.q2==null?null:t.q2/1000)+(t.timedOut?' ⏱':''):'—'})]))+'</div>';
-  const drawHeat=(d,title)=>{const rows=layoutStats(ps,d),best=winners(rows);return card(title,'<p class="muted">当前最高：'+esc(best.map(x=>combination(x)+'（'+x.wins+'/'+x.n+'）').join('、')||'暂无')+'</p><div class="heat"><span></span>'+COUNTS.map(c=>'<b>'+c+' 期</b>').join('')+Object.keys(TYPES).map(t=>'<b>'+TYPES[t]+'</b>'+COUNTS.map(c=>{const x=rows.find(v=>v.type===t&&v.count===c);const rate=x.n?x.wins/x.n:0;return '<div class="cell" style="background:rgba(47,112,108,'+(x.n?0.08+.87*rate:.04)+');color:'+(rate>.63?'white':'#2f706c')+'"><strong>'+percent(x.wins,x.n)+'</strong><small>'+x.wins+'/'+x.n+'</small></div>'}).join('')).join('')+'</div>')};
-  const layoutSummary=ps.map(p=>{const fmt=dim=>winners(layoutStats([p],dim)).map(x=>combination(x)+' '+x.wins+'/'+x.n).join('、')||'—';return [p.id,fmt('visual'),fmt('find'),p.layout.filter(x=>x.dimension==='visual'&&x.choice).length+'/12',p.layout.filter(x=>x.dimension==='find'&&x.choice).length+'/12']});
-  $('three').innerHTML='<div class="section-title"><h2>Task 3 · 布局 × 信息数量</h2></div><div class="grid">'+drawHeat('visual','视觉舒适度')+drawHeat('find','更容易找到喜欢的播客')+'</div><div class="notice">选择率 = 被选次数 ÷ 在有有效选择的比较中出现次数。并列第一完整保留；不同组合的对手不完全一致，不能直接当作因果或完整排名。</div><div class="card"><h3>每位参与者的最高选择率组合（含并列）</h3>'+table(['参与者','视觉舒适度最优','更易找到喜欢播客','视觉有效题','找播客有效题'],layoutSummary)+'</div><div class="card" style="margin-top:14px"><h3>各题选择明细（真实显示组合，非固定 A/B）</h3>'+table(['参与者','题号','视觉舒适','更易找播客','视觉用时(s)'],ps.flatMap(p=>Array.from({length:12},(_,i)=>{const a=p.layout.find(x=>x.i===i+1&&x.dimension==='visual'),b=p.layout.find(x=>x.i===i+1&&x.dimension==='find');return [p.id,i+1,a?.choice?combination(a.choice):'—',b?.choice?combination(b.choice):'—',fm(a?.duration==null?null:a.duration/1000)]})))+'</div>';
-  const recordHeaders=['参与者 ID','来源','版本','状态','组别','答案行','最近记录','质量状态','质量备注','纳入'];
-  const records=all.map(p=>{const state=qualityState(p),cls=state==='通过初筛'?'':state==='排除'?' danger':' warn';const source=p.source==='GitHub'&&local.has(p.id)?'GitHub（本地亦已导入）':p.source;const cells=[p.id,source,p.version??'—',p.test?'测试/缺失':p.complete?'已完成':p.status==='complete'?'完整性异常':'进行中',p.arm??'—',p.rows.length,p.date||'—'];return '<tr>'+cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'<td><span class="tag'+cls+'">'+state+'</span></td><td class="quality-remark">'+esc(p.flags.join('；')||'未发现已配置的异常')+'</td><td>'+ (ps.includes(p)?'是':'否')+'</td></tr>'}).join('');
+  const drawHeat=(d,title,cohort=ps)=>{const rows=layoutStats(cohort,d),best=winners(rows),n=cohort.filter(p=>p.layout.some(x=>x.dimension===d&&x.choice)).length;return card(title,'<p class="muted">有效参与者 '+n+' 人 · 当前最高：'+esc(best.map(x=>combination(x)+'（'+x.wins+'/'+x.n+'）').join('、')||'暂无')+'</p><div class="heat"><span></span>'+COUNTS.map(c=>'<b>'+c+' 期</b>').join('')+Object.keys(TYPES).map(t=>'<b>'+TYPES[t]+'</b>'+COUNTS.map(c=>{const x=rows.find(v=>v.type===t&&v.count===c);const rate=x.n?x.wins/x.n:0;return '<div class="cell" style="background:rgba(47,112,108,'+(x.n?0.08+.87*rate:.04)+');color:'+(rate>.63?'white':'#2f706c')+'"><strong>'+percent(x.wins,x.n)+'</strong><small>'+x.wins+'/'+x.n+'</small></div>'}).join('')).join('')+'</div>')};
+  const old=ps.filter(p=>p.task3Revision===1),revised=ps.filter(p=>p.task3Revision===2);
+  const fmtRevision=p=>p.task3Revision===2?'新版 R2':'旧版 R1';
+  const layoutSummary=ps.map(p=>{const fmt=dim=>winners(layoutStats([p],dim)).map(x=>combination(x)+' '+x.wins+'/'+x.n).join('、')||'—';const count=dim=>p.layout.filter(x=>x.dimension===dim&&x.choice).length;return [p.id,fmtRevision(p),fmt('visual'),fmt('target'),fmt('explore'),fmt('find'),count('visual')+'/12',count('target')+'/'+(p.task3Revision===2?12:0),count('explore')+'/'+(p.task3Revision===2?12:0),count('find')+'/'+(p.task3Revision===1?12:0)]});
+  $('three').innerHTML='<div class="section-title"><h2>Task 3 · 布局 × 信息数量</h2><span class="muted">新版 R2：'+revised.length+' 人 · 旧版 R1：'+old.length+' 人（当前纳入）</span></div><div class="grid">'+drawHeat('visual','视觉舒适度（Q1，新旧合并）')+drawHeat('target','目标导向式检索（新版 Q2）',revised)+drawHeat('explore','探索式检索（新版 Q3）',revised)+drawHeat('find','更容易找到喜欢的播客（旧版 Q2）',old)+'</div><div class="notice">新版 Q2 与旧版 Q2 的题意不同，独立统计；新版 Q3 仅统计新增回答，旧版未询问不计为未选或错误。Q1 文案不变，合并展示为描述性偏好。选择率 = 被选次数 ÷ 在有有效选择的比较中出现次数。并列第一完整保留；不同组合的对手不完全一致。</div><div class="card"><h3>每位参与者的最高选择率组合（含并列）</h3>'+table(['参与者','Task 3 修订','视觉舒适 Q1','目标查找 Q2（新）','探索 Q3（新）','找喜欢播客 Q2（旧）','视觉有效题','目标有效题','探索有效题','旧 Q2 有效题'],layoutSummary)+'</div><div class="card" style="margin-top:14px"><h3>各题选择明细（真实显示组合，非固定 A/B）</h3>'+table(['参与者','修订','题号','视觉舒适','目标查找（新）','探索（新）','找喜欢播客（旧）','整组用时(s)'],ps.flatMap(p=>Array.from({length:12},(_,i)=>{const pick=dim=>p.layout.find(x=>x.i===i+1&&x.dimension===dim);const v=x=>x?.choice?combination(x.choice):'—';const a=pick('visual');return [p.id,fmtRevision(p),i+1,v(a),v(pick('target')),v(pick('explore')),v(pick('find')),fm(a?.duration==null?null:a.duration/1000)]})))+'</div>';
+  const recordHeaders=['参与者 ID','来源','版本','Task 3 修订','状态','组别','答案行','最近记录','质量状态','质量备注','纳入'];
+  const records=all.map(p=>{const state=qualityState(p),cls=state==='通过初筛'?'':state==='排除'?' danger':' warn';const source=p.source==='GitHub'&&local.has(p.id)?'GitHub（本地亦已导入）':p.source;const cells=[p.id,source,p.version??'—',p.task3Revision===2?'R2 · 三维':'R1 · 两维',p.test?'测试/缺失':p.complete?'已完成':p.status==='complete'?'完整性异常':'进行中',p.arm??'—',p.rows.length,p.date||'—'];return '<tr>'+cells.map(v=>'<td>'+esc(v)+'</td>').join('')+'<td><span class="tag'+cls+'">'+state+'</span></td><td class="quality-remark">'+esc(p.flags.join('；')||'未发现已配置的异常')+'</td><td>'+ (ps.includes(p)?'是':'否')+'</td></tr>'}).join('');
   $('records').innerHTML='<div class="section-title"><h2>参与者记录</h2><label>补充本地 CSV/JSON <input id="importMore" type="file" accept=".csv,.json" multiple></label></div><div class="card"><div class="legend"><span class="tag">通过初筛</span><span class="tag warn">待核查</span><span class="tag danger">排除</span><span class="muted">质量状态与是否纳入当前分析分别显示；待核查不一定排除。</span></div><div class="tablewrap"><table><thead><tr>'+recordHeaders.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+records+'</tbody></table></div></div><p class="muted" style="margin-top:12px">本地和 GitHub 文件均自动筛查。导入文件仅在当前浏览器内存内合并，按参与者 ID 去重，仓库版本优先。不会向仓库写入数据。</p>';
 
   $('importMore').addEventListener('change',e=>importFiles(e.target.files));turn();
@@ -123,4 +131,5 @@ function init(){
  $('login').addEventListener('submit',e=>{e.preventDefault();token=$('token').value.trim();$('token').value='';sync()});$('offline').addEventListener('change',e=>importFiles(e.target.files));$('refresh').addEventListener('click',sync);$('logout').addEventListener('click',()=>{epoch++;controller?.abort();clearInterval(timer);timer=null;busy=false;token='';remote.clear();local.clear();cache.clear();mode='offline';last='';$('dashboard').hidden=true;$('connect').hidden=false;$('logout').hidden=true;$('refresh').hidden=true;$('refresh').disabled=false;$('token').value='';$('offline').value='';$('loginError').textContent='';for(const id of ['one','two','three','records','kpis','quality'])$(id).replaceChildren();setStatus('未连接')});
  for(const id of ['target','includeFlagged','includePartial'])$(id).addEventListener('change',render);document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab=b.dataset.tab;turn()}));
 }
+
 
