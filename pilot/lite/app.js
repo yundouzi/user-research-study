@@ -532,9 +532,15 @@ function configuredCollector() {
   return "";
 }
 
+const studyLink = new URLSearchParams((window.location?.hash || "").slice(1));
+const inviteFromLink = studyLink.get("study-invite") || "";
+const requestedTask2Group = studyLink.get("task2-group");
+const task2GroupFromLink = IS_LITE_STUDY && REMOTE_COLLECTOR && /^[a-f0-9]{64}$/.test(inviteFromLink)
+  && ["A", "B"].includes(requestedTask2Group) ? requestedTask2Group : null;
+
 function loadCollectorInvite() {
   if (!REMOTE_COLLECTOR) return "";
-  const invite = new URLSearchParams(window.location.hash.slice(1)).get("study-invite");
+  const invite = inviteFromLink;
   if (/^[a-f0-9]{64}$/.test(invite || "")) {
     localStorage.setItem(INVITE_KEY, invite);
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
@@ -570,12 +576,18 @@ function participantId(token) {
 }
 
 function createSessionCredential() {
-  const token = randomHex(32);
+  let token = randomHex(32);
+  if (task2GroupFromLink) {
+    // The collector checks the second byte against the recorded content arm.
+    const groupByte = (parseInt(token.slice(2, 4), 16) & 0xfe) | Number(task2GroupFromLink === "B");
+    token = token.slice(0, 2) + groupByte.toString(16).padStart(2, "0") + token.slice(4);
+  }
   return {
     participantId: participantId(token),
     token,
     layoutArm: parseInt(token.slice(0, 2), 16) % 2,
-    contentArm: parseInt(token.slice(2, 4), 16) % 2
+    contentArm: parseInt(token.slice(2, 4), 16) % 2,
+    contentArmSource: task2GroupFromLink ? "invitation" : "random"
   };
 }
 
@@ -672,6 +684,7 @@ function newState() {
     contentIndex: 0,
     contentStarts: {},
     contentArm: sessionCredential.contentArm,
+    contentArmSource: sessionCredential.contentArmSource || "random",
     contentAudioCompleted: {},
     contentTrialPageStarts: {},
     contentDeadlines: {},
@@ -1844,6 +1857,7 @@ function completeContentTrial(timedOut = false) {
   const featureEnabled = featureEnabledFor(index);
   state.answers.contentTrials[index] = {
     taskId: "T2-D", trialId: trial.id, experimentArm: state.contentArm === 0 ? "A" : "B",
+    experimentArmSource: state.contentArmSource || "random",
     feature: trial.feature, featureType: trial.featureType, featureEnabled,
     featurePresentation: featureEnabled ? "automatic" : "audio_only",
     featureOpened: (state.featureUsageEvents[index] || []).some(item => item.action === "open"), featureMaterialReady: trial.materialReady !== false,
@@ -2149,7 +2163,8 @@ function answerRows() {
   Object.entries(state.answers.contentTrials || {}).forEach(([index, trial]) => {
     const metadata = {
       taskId: trial.taskId || "T2-D", trialId: trial.trialId || `T2-D0${Number(index) + 1}`,
-      experimentArm: trial.experimentArm, featureType: trial.featureType, feature: trial.feature,
+      experimentArm: trial.experimentArm, experimentArmSource: trial.experimentArmSource,
+      featureType: trial.featureType, feature: trial.feature,
       featureEnabled: trial.featureEnabled, featureOpened: trial.featureOpened,
       featurePresentation: trial.featurePresentation, featureMaterialReady: trial.featureMaterialReady,
       audioStartTime: trial.audioStartTime, q1DurationMs: trial.q1DurationMs, q2DurationMs: trial.q2DurationMs,
@@ -2237,6 +2252,7 @@ function dataDictionaryRows(version = STUDY_VERSION) {
     add(trial.id, "Task 2-D", "q3_ease_rating", "在刚才的任务中，你觉得理解内容并找到问题答案有多容易？", Array.from({ length: 7 }, (_, i) => [i + 1, i === 0 ? "1 非常困难" : i === 6 ? "7 非常容易" : `${i + 1}（无单独文字标签）`]), "scale", "未作答为空；每段限时120秒");
     add(trial.id, "Task 2-D", "*", "辅助信息类型", [[trial.featureType, trial.feature]], "single", "适用于本试次全部指标行", "metadata.featureType");
     add(trial.id, "Task 2-D", "*", "实验分组", [["A", "奇数片段提供辅助信息"], ["B", "偶数片段提供辅助信息"]], "single", "该片段的展示方式见 metadata.featurePresentation", "metadata.experimentArm");
+    add(trial.id, "Task 2-D", "*", "分组方式", [["invitation", "按招募链接指定"], ["random", "随机分配"], ["", "旧答卷未记录此字段"]], "single", "同一参与者继续答题时沿用原分组。", "metadata.experimentArmSource");
     add(trial.id, "Task 2-D", "*", "辅助信息展示方式", [["automatic", "自动展示"], ["audio_only", "仅音频"], ["", "旧答卷未记录此字段"]], "single", "自动展示仅表示信息已显示。featureOpened 记录旧版参与者主动展开的操作。", "metadata.featurePresentation");
   }
   for (const comparison of STRUCTURE_COMPARISONS) {
