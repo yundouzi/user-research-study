@@ -1156,7 +1156,6 @@ function renderIntro() {
         <p>我们希望通过这次研究，了解大家平时寻找和选择播客的习惯，以及哪些信息能帮助你更方便地找到喜欢的内容。</p>
         <p>在接下来的体验中，你将回答一些简单的问题，尝试浏览播客内容，并比较几种不同的页面设计。我们想听听你的真实感受，一起探索更方便、更舒适的播客浏览方式。</p>
         <p><strong>本研究没有标准答案，请按照自己的习惯和喜好作答。</strong></p>
-        ${REMOTE_COLLECTOR ? "<p>同意参加后，匿名编号、作答、用时和实验操作记录将保存在本机，并同步到研究者的私有仓库。请勿在自由填写的答案中提供姓名或联系方式。</p>" : ""}
       </div>
       <label class="choice" style="margin-top:20px"><input type="checkbox" id="consentCheck"><span>我已了解研究流程，并同意参与本次研究。</span></label>
       <div class="form-actions"><button class="button" id="introNext" type="button" disabled>开始</button></div>
